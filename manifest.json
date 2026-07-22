@@ -1,0 +1,22 @@
+{
+  "short_name": "Measurer",
+  "name": "Parallel Line Distance Measurer",
+  "description": "画像内の平行な直線を選択し、その間隔を測定するツール",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "type": "image/png",
+      "sizes": "192x192"
+    },
+    {
+      "src": "icon-512.png",
+      "type": "image/png",
+      "sizes": "512x512"
+    }
+  ],
+  "start_url": "./index.html",
+  "background_color": "#080914",
+  "theme_color": "#080914",
+  "display": "standalone",
+  "orientation": "any"
+}

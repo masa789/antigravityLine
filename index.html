@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Parallel Line Distance Measurer - 平行線間ピクセル計測ツール</title>
+    <meta name="theme-color" content="#080914">
+    <link rel="manifest" href="manifest.json">
+    <link rel="apple-touch-icon" href="icon-192.png">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700&family=Noto+Sans+JP:wght@300;400;500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <!-- 背景用の有機的なグラデーション要素 -->
+    <div class="bg-glow bg-glow-1"></div>
+    <div class="bg-glow bg-glow-2"></div>
+
+    <!-- OpenCV.js 読み込み中のフルスクリーンオーバーレイ -->
+    <div id="loader-overlay" class="loader-overlay">
+        <div class="loader-content">
+            <div class="spinner"></div>
+            <h2>OpenCV.js を読み込んでいます...</h2>
+            <p>画像処理エンジンの初期化中。少々お待ちください。</p>
+            <div class="progress-bar-container">
+                <div class="progress-bar-fill" id="load-progress"></div>
+            </div>
+        </div>
+    </div>
+
+    <div class="app-container">
+        <header class="app-header">
+            <div class="logo-area">
+                <svg class="logo-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <line x1="5" y1="9" x2="19" y2="9"></line>
+                    <line x1="5" y1="15" x2="19" y2="15"></line>
+                    <path d="M12 3v18M9 6l3-3 3 3M9 18l3 3 3-3"></path>
+                </svg>
+                <h1>Parallel Line Distance Measurer</h1>
+            </div>
+            <p class="subtitle">画像内の平行な直線を選択し、その間隔を正確に測定します</p>
+        </header>
+
+        <main class="app-main">
+            <!-- 左カラム：画像表示およびキャンバス操作 -->
+            <section class="viewport-section card">
+                <div class="card-header">
+                    <h2>ワークスペース</h2>
+                    <div class="viewport-actions">
+                        <button id="btn-reset" class="btn btn-secondary btn-sm" disabled>
+                            <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 4v6h-6M1 20v-6h6"></path><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"></path></svg>
+                            選択リセット
+                        </button>
+                    </div>
+                </div>
+
+                <div class="viewport-container">
+                    <!-- 画像未アップロード時のドロップエリア -->
+                    <div id="drop-zone" class="drop-zone">
+                        <div class="drop-zone-content">
+                            <svg class="drop-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+                                <rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect>
+                                <circle cx="8.5" cy="8.5" r="1.5"></circle>
+                                <polyline points="21 15 16 10 5 21"></polyline>
+                            </svg>
+                            <h3>画像をドラッグ＆ドロップ</h3>
+                            <p>またはファイルを選択してください</p>
+                            <input type="file" id="file-input" accept="image/*" style="display: none;">
+                            <button class="btn btn-primary" onclick="document.getElementById('file-input').click()">画像を選択</button>
+                        </div>
+                    </div>
+
+                    <!-- メインキャンバス（画像と検出直線の描画・インタラクション用） -->
+                    <div id="canvas-wrapper" class="canvas-wrapper" style="display: none;">
+                        <canvas id="image-canvas"></canvas>
+                        <canvas id="overlay-canvas"></canvas>
+                    </div>
+                </div>
+            </section>
+
+            <!-- 右カラム：設定パネルおよび測定結果 -->
+            <section class="sidebar-section">
+                <!-- 測定結果カード -->
+                <div class="card result-card animated-border">
+                    <div class="card-header">
+                        <h2>測定結果</h2>
+                        <span class="status-badge status-idle" id="status-badge">画像未読込</span>
+                    </div>
+                    <div class="card-body">
+                        <div class="result-grid">
+                            <div class="result-item">
+                                <span class="result-label">ピクセル距離</span>
+                                <span class="result-value" id="res-pixels">- <span class="unit">px</span></span>
+                            </div>
+                            <div class="result-item">
+                                <span class="result-label">実寸法</span>
+                                <span class="result-value highlight" id="res-physical">- <span class="unit" id="res-unit">mm</span></span>
+                            </div>
+                            <div class="result-item full-width">
+                                <span class="result-label">角度差 (平行度)</span>
+                                <span class="result-value" id="res-angle-diff">- <span class="unit">°</span></span>
+                            </div>
+                        </div>
+                        
+                        <div class="guidance-box" id="guidance-text">
+                            画像をアップロードして直線を検出してください。
+                        </div>
+                    </div>
+                </div>
+
+                <!-- キャリブレーション設定 -->
+                <div class="card calibration-card">
+                    <div class="card-header">
+                        <h2>実寸法キャリブレーション</h2>
+                    </div>
+                    <div class="card-body">
+                        <p class="section-desc">ピクセル距離を実寸法（mmなど）に変換するための比率を設定します。</p>
+                        <div class="form-group-row">
+                            <div class="form-group">
+                                <label for="cal-pixels">画面上の距離</label>
+                                <div class="input-unit-wrapper">
+                                    <input type="number" id="cal-pixels" value="100" min="1" step="any">
+                                    <span class="input-unit">px</span>
+                                </div>
+                            </div>
+                            <div class="form-group-separator">=</div>
+                            <div class="form-group">
+                                <label for="cal-physical">実際の長さ</label>
+                                <div class="input-unit-wrapper">
+                                    <input type="number" id="cal-physical" value="10.0" min="0.001" step="any">
+                                    <input type="text" id="cal-unit" value="mm" placeholder="単位">
+                                </div>
+                            </div>
+                        </div>
+                        <button id="btn-apply-calibration" class="btn btn-secondary btn-block">
+                            キャリブレーションを適用
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 検出パラメータ設定 -->
+                <div class="card controls-card">
+                    <div class="card-header">
+                        <h2>検出感度の調整</h2>
+                    </div>
+                    <div class="card-body">
+                        <!-- エッジ検出 (Canny) -->
+                        <fieldset class="control-group">
+                            <legend>1. 輪郭（エッジ）の見つけやすさ</legend>
+                            <p class="control-help">画像内の「色の境界」をどのくらい敏感に捉えるかを調整します。</p>
+                            <div class="form-group">
+                                <div class="slider-label">
+                                    <span>輪郭の検出感度（小さいほど薄い線も拾う）</span>
+                                    <span class="slider-value" id="val-canny1">50</span>
+                                </div>
+                                <input type="range" id="slider-canny1" min="1" max="255" value="50">
+                            </div>
+                            <div class="form-group">
+                                <div class="slider-label">
+                                    <span>輪郭の判定基準（小さいほど細部のノイズも拾う）</span>
+                                    <span class="slider-value" id="val-canny2">150</span>
+                                </div>
+                                <input type="range" id="slider-canny2" min="1" max="255" value="150">
+                            </div>
+                        </fieldset>
+
+                        <!-- 直線検出 (Hough) -->
+                        <fieldset class="control-group">
+                            <legend>2. 直線として認識する基準</legend>
+                            <p class="control-help">見つけた輪郭から「まっすぐな直線」を切り出す条件を設定します。</p>
+                            <div class="form-group">
+                                <div class="slider-label">
+                                    <span>直線の確からしさ（小さいほど曖昧な線も拾う）</span>
+                                    <span class="slider-value" id="val-hough-thresh">50</span>
+                                </div>
+                                <input type="range" id="slider-hough-thresh" min="10" max="300" value="50">
+                            </div>
+                            <div class="form-group">
+                                <div class="slider-label">
+                                    <span>検出する直線の最小の長さ（ピクセル単位）</span>
+                                    <span class="slider-value" id="val-min-len">80</span>
+                                </div>
+                                <input type="range" id="slider-min-len" min="10" max="500" value="80">
+                            </div>
+                            <div class="form-group">
+                                <div class="slider-label">
+                                    <span>途切れた線を繋ぐ隙間の許容量</span>
+                                    <span class="slider-value" id="val-max-gap">10</span>
+                                </div>
+                                <input type="range" id="slider-max-gap" min="1" max="100" value="10">
+                            </div>
+                        </fieldset>
+
+                        <!-- 平行判定しきい値 -->
+                        <fieldset class="control-group">
+                            <legend>3. 測定のルール</legend>
+                            <div class="form-group">
+                                <div class="slider-label">
+                                    <span>平行とみなす傾きのズレ（許容角度）</span>
+                                    <span class="slider-value" id="val-angle-thresh">5.0°</span>
+                                </div>
+                                <input type="range" id="slider-angle-thresh" min="0.5" max="20" step="0.5" value="5.0">
+                            </div>
+                        </fieldset>
+                    </div>
+                </div>
+            </section>
+        </main>
+    </div>
+
+    <!-- OpenCV.js (WebAssembly対応版) の読み込み -->
+    <!-- エラー時のフォールバックやタイムアウト検知のため、JS側でハンドリングを行います -->
+    <script>
+        // OpenCV.jsの読み込み失敗や進捗管理用のグローバル変数
+        var Module = {
+            onRuntimeInitialized: function() {
+                document.dispatchEvent(new Event('opencv-loaded'));
+            }
+        };
+    </script>
+    <script async src="opencv.js" type="text/javascript" onerror="document.dispatchEvent(new Event('opencv-error'))"></script>
+    <script src="app.js"></script>
+    <script>
+        // Service Workerの登録
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('sw.js')
+                    .then((reg) => console.log('Service Worker registered successfully:', reg.scope))
+                    .catch((err) => console.error('Service Worker registration failed:', err));
+            });
+        }
+    </script>
+</body>
+</html>
